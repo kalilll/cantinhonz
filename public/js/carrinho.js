@@ -1,22 +1,30 @@
 // Lógica do carrinho ("comanda"), compartilhada entre o cardápio de bebidas/extras
-// e o construtor de quentinhas. Cada item do carrinho tem um "tipo":
-//   - "produto": item de prateleira (bebidas, extras), referencia um id do cardápio
-//   - "monte": quentinha montada pelo cliente, já vem com nome e preço calculados
+// e o construtor de quentinhas.
 // O preço final sempre é conferido de novo no servidor ao fechar o pedido.
 
 const CHAVE_CARRINHO = "quentinhas_carrinho";
 
+function escapeHtml(texto) {
+  return String(texto ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function formatarPreco(valor) {
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 function gerarChave() {
-  return (crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random()}`);
+  return crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random()}`;
 }
 
 function lerCarrinho() {
   try {
-    return JSON.parse(localStorage.getItem(CHAVE_CARRINHO)) || [];
+    const dados = JSON.parse(localStorage.getItem(CHAVE_CARRINHO));
+    return Array.isArray(dados) ? dados : [];
   } catch {
     return [];
   }
@@ -66,16 +74,41 @@ function alterarQuantidadeCarrinho(chave, delta) {
 }
 
 // Lista de produtos (bebidas/extras) usada para resolver nome/preço dos itens tipo "produto".
-// Cada página que inclui este arquivo deve chamar carregarProdutosParaCarrinho() uma vez.
+// Compartilha a mesma promessa em andamento para evitar requisições duplicadas na mesma página.
 let PRODUTOS_CARRINHO = [];
-async function carregarProdutosParaCarrinho() {
-  try {
-    const resp = await fetch("/api/produtos");
-    PRODUTOS_CARRINHO = await resp.json();
-  } catch {
-    PRODUTOS_CARRINHO = [];
+let produtosCarregados = false;
+let promessaProdutos = null;
+
+function limparProdutosIndisponiveisDoCarrinho() {
+  if (!produtosCarregados) return;
+  const carrinho = lerCarrinho();
+  const filtrado = carrinho.filter((item) => {
+    if (item.tipo === "monte") return true;
+    return PRODUTOS_CARRINHO.some((p) => p.id === item.id);
+  });
+  if (filtrado.length !== carrinho.length) {
+    localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(filtrado));
   }
-  if (typeof renderizarCarrinho === "function") renderizarCarrinho();
+}
+
+async function carregarProdutosParaCarrinho() {
+  if (promessaProdutos) return promessaProdutos;
+  promessaProdutos = (async () => {
+    try {
+      const resp = await fetch("/api/produtos");
+      if (!resp.ok) throw new Error();
+      PRODUTOS_CARRINHO = await resp.json();
+      produtosCarregados = true;
+      limparProdutosIndisponiveisDoCarrinho();
+    } catch {
+      PRODUTOS_CARRINHO = [];
+      produtosCarregados = false;
+      promessaProdutos = null;
+    }
+    if (typeof renderizarCarrinho === "function") renderizarCarrinho();
+    return PRODUTOS_CARRINHO;
+  })();
+  return promessaProdutos;
 }
 
 function calcularTotalCarrinho() {
@@ -98,44 +131,53 @@ function renderizarCarrinho() {
   const totalEl = document.getElementById("valor-total");
   const contagemEl = document.getElementById("contagem-carrinho");
   const botaoFinalizarEl = document.getElementById("botao-finalizar");
-  if (!listaEl) return; // página sem painel de carrinho
+  if (!listaEl) return;
 
-  const totalItens = carrinho.reduce((s, i) => s + i.quantidade, 0);
+  const itensVisiveis = carrinho
+    .map((item) => {
+      if (item.tipo === "monte") {
+        return { item, nome: item.nome, precoUnitario: item.precoUnitario };
+      }
+      const produto = PRODUTOS_CARRINHO.find((p) => p.id === item.id);
+      if (!produto) return null;
+      return { item, nome: produto.nome, precoUnitario: produto.preco };
+    })
+    .filter(Boolean);
+
+  const totalItens = itensVisiveis.reduce((s, x) => s + x.item.quantidade, 0);
   if (contagemEl) contagemEl.textContent = totalItens;
 
-  if (carrinho.length === 0) {
+  if (itensVisiveis.length === 0) {
     listaEl.innerHTML = `<div class="vazio-carrinho">Sua comanda está vazia.<br>Monte uma quentinha ou escolha uma bebida 🍱</div>`;
     if (totalEl) totalEl.textContent = formatarPreco(0);
     if (botaoFinalizarEl) botaoFinalizarEl.disabled = true;
     return;
   }
 
-  listaEl.innerHTML = carrinho.map((item) => {
-    let nome, precoUnitario;
-    if (item.tipo === "monte") {
-      nome = item.nome;
-      precoUnitario = item.precoUnitario;
-    } else {
-      const produto = PRODUTOS_CARRINHO.find((p) => p.id === item.id);
-      if (!produto) return "";
-      nome = produto.nome;
-      precoUnitario = produto.preco;
-    }
-    const subtotal = precoUnitario * item.quantidade;
-    return `
+  listaEl.innerHTML = itensVisiveis
+    .map(({ item, nome, precoUnitario }) => {
+      const subtotal = precoUnitario * item.quantidade;
+      return `
       <div class="item-carrinho">
         <div>
-          <div class="nome-item">${nome}</div>
+          <div class="nome-item">${escapeHtml(nome)}</div>
           <div class="controles-qtd">
-            <button onclick="alterarQuantidadeCarrinho('${item.chave}', -1)" aria-label="Diminuir">−</button>
+            <button type="button" data-chave="${escapeHtml(item.chave)}" data-delta="-1" aria-label="Diminuir">−</button>
             <span>${item.quantidade}</span>
-            <button onclick="alterarQuantidadeCarrinho('${item.chave}', 1)" aria-label="Aumentar">+</button>
+            <button type="button" data-chave="${escapeHtml(item.chave)}" data-delta="1" aria-label="Aumentar">+</button>
           </div>
         </div>
         <div class="preco-item">${formatarPreco(subtotal)}</div>
       </div>
     `;
-  }).join("");
+    })
+    .join("");
+
+  listaEl.querySelectorAll(".controles-qtd button[data-chave]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      alterarQuantidadeCarrinho(btn.dataset.chave, Number(btn.dataset.delta));
+    });
+  });
 
   const total = calcularTotalCarrinho();
   if (totalEl) totalEl.textContent = formatarPreco(total);

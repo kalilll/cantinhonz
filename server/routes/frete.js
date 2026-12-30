@@ -1,49 +1,49 @@
 const express = require("express");
 const db = require("../db");
 const { exigirAdmin } = require("../middleware/auth");
+const { criarRateLimit } = require("../middleware/seguranca");
 const { calcularFretePorEndereco, montarQueryEndereco, ErroGeocodificacao } = require("../distancia");
 
 const router = express.Router();
 
-// Público: diz qual modo de entrega está ativo, pro checkout saber o que
-// mostrar — e também expõe dados públicos usados no preenchimento do
-// endereço: a chave do Google Maps restrita ao navegador (pro Places
-// Autocomplete) e a localização do restaurante (pra enviesar as sugestões
-// pra perto dali). Nenhum dos dois é sensível: a chave só funciona a partir
-// do domínio do site (restrição por referrer) e a localização do restaurante
-// já é pública por natureza do negócio.
+// Protege a cota/cobrança da Geocoding API do Google contra spam.
+const limitarCalculoFrete = criarRateLimit({
+  janelaMs: 5 * 60 * 1000,
+  maximo: 30,
+  mensagem: "Muitas consultas de endereço em sequência. Aguarde um instante e tente novamente.",
+});
+
+// Público: expõe dados públicos usados no preenchimento do endereço no checkout
+// (chave do Google Maps restrita ao navegador e coordenadas do restaurante).
 router.get("/", (req, res) => {
   const config = db.getConfigEntrega();
   res.json({
-    modo: config.modo,
+    modo: "distancia",
     googleMapsBrowserKey: process.env.GOOGLE_MAPS_BROWSER_KEY || null,
     coordenadasRestaurante: config.distancia?.coordenadasRestaurante || null,
   });
 });
 
-// Público: calcula a taxa de entrega por distância a partir de um endereço em texto.
-// Usado tanto pra mostrar uma prévia no checkout quanto (de novo, server-side)
-// na hora de criar o pedido de verdade — nunca confiando num valor vindo do front.
-router.post("/calcular", async (req, res) => {
+// Público: calcula a taxa de entrega por distância (km) a partir do endereço.
+router.post("/calcular", limitarCalculoFrete, async (req, res) => {
   const config = db.getConfigEntrega();
-  if (config.modo !== "distancia") {
-    return res.status(400).json({ erro: "O cálculo por distância não está ativado." });
-  }
+  const configDistancia = config.distancia || {};
 
-  const { rua, numero, bairro, cidade, uf } = req.body;
-  if (!rua || !numero || String(rua).trim().length < 3) {
+  const { rua, numero, bairro, cidade, uf } = req.body || {};
+  if (typeof rua !== "string" || typeof numero !== "string" || rua.trim().length < 3 || !numero.trim()) {
     return res.status(400).json({ erro: "Endereço incompleto." });
   }
 
   try {
-    const { cidadeReferencia } = config.distancia;
-    // Se o CEP informado pelo cliente já trouxe cidade/UF (via ViaCEP), usamos
-    // esses dados — são mais precisos que a cidade de referência genérica do
-    // restaurante. Sem CEP confirmado, caímos de volta na cidade configurada.
-    const enderecoTexto = cidade
-      ? montarQueryEndereco({ rua, numero, bairro, cidade, uf })
-      : montarQueryEndereco({ rua, numero, bairro }) + (cidadeReferencia ? `, ${cidadeReferencia}` : "");
-    const resultado = await calcularFretePorEndereco(enderecoTexto, config.distancia);
+    const enderecoTexto = montarQueryEndereco({
+      rua,
+      numero,
+      bairro,
+      cidade,
+      uf,
+      cidadeReferencia: configDistancia.cidadeReferencia,
+    });
+    const resultado = await calcularFretePorEndereco(enderecoTexto, configDistancia);
     res.json(resultado);
   } catch (e) {
     if (e instanceof ErroGeocodificacao) {
@@ -54,32 +54,75 @@ router.post("/calcular", async (req, res) => {
   }
 });
 
-// Admin: lê a configuração completa (bairro ou distância).
+// Admin: lê a configuração de entrega por distância.
 router.get("/admin", exigirAdmin, (req, res) => {
-  res.json(db.getConfigEntrega());
+  const config = db.getConfigEntrega();
+  res.json({
+    modo: "distancia",
+    distancia: config.distancia || {},
+  });
 });
 
-// Admin: salva a configuração completa.
+// Admin: salva a configuração de entrega por distância.
 router.put("/admin", exigirAdmin, (req, res) => {
-  const config = req.body;
-
-  if (!["bairro", "distancia"].includes(config.modo)) {
-    return res.status(400).json({ erro: "Modo de entrega inválido." });
+  const d = req.body?.distancia || {};
+  const latBruto = d.coordenadasRestaurante?.lat;
+  const lngBruto = d.coordenadasRestaurante?.lng;
+  const precoBruto = d.precoPorKm;
+  if (
+    latBruto === "" ||
+    latBruto === null ||
+    latBruto === undefined ||
+    lngBruto === "" ||
+    lngBruto === null ||
+    lngBruto === undefined ||
+    precoBruto === "" ||
+    precoBruto === null ||
+    precoBruto === undefined
+  ) {
+    return res.status(400).json({ erro: "Informe latitude, longitude e preço por km válidos." });
   }
-  if (config.modo === "distancia") {
-    const d = config.distancia || {};
-    if (
-      !d.coordenadasRestaurante ||
-      typeof d.coordenadasRestaurante.lat !== "number" ||
-      typeof d.coordenadasRestaurante.lng !== "number" ||
-      typeof d.precoPorKm !== "number" ||
-      d.precoPorKm < 0
-    ) {
-      return res.status(400).json({ erro: "Configuração de distância incompleta ou inválida." });
-    }
+
+  const lat = Number(latBruto);
+  const lng = Number(lngBruto);
+  const taxaBase = Number(d.taxaBase ?? 0);
+  const precoPorKm = Number(precoBruto);
+  const fatorRota = Number(d.fatorRota ?? 1);
+  const raioMaximoKm =
+    d.raioMaximoKm === null || d.raioMaximoKm === undefined || d.raioMaximoKm === ""
+      ? null
+      : Number(d.raioMaximoKm);
+
+  if (
+    !Number.isFinite(lat) ||
+    lat < -90 ||
+    lat > 90 ||
+    !Number.isFinite(lng) ||
+    lng < -180 ||
+    lng > 180 ||
+    (lat === 0 && lng === 0) ||
+    !Number.isFinite(taxaBase) ||
+    taxaBase < 0 ||
+    !Number.isFinite(precoPorKm) ||
+    precoPorKm < 0 ||
+    !Number.isFinite(fatorRota) ||
+    fatorRota < 1 ||
+    (raioMaximoKm !== null && (!Number.isFinite(raioMaximoKm) || raioMaximoKm <= 0))
+  ) {
+    return res.status(400).json({ erro: "Configuração de entrega inválida. Verifique coordenadas, taxas e raio." });
   }
 
-  db.salvarConfigEntrega(config);
+  db.salvarConfigEntrega({
+    modo: "distancia",
+    distancia: {
+      coordenadasRestaurante: { lat, lng },
+      cidadeReferencia: typeof d.cidadeReferencia === "string" ? d.cidadeReferencia.trim() : "",
+      taxaBase,
+      precoPorKm,
+      fatorRota,
+      raioMaximoKm,
+    },
+  });
   res.json({ ok: true });
 });
 

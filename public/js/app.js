@@ -1,5 +1,5 @@
 // Cardápio de bebidas e extras avulsos (a quentinha em si é montada em monte.html).
-// A lógica do carrinho ("comanda") vive em carrinho.js, incluído antes deste arquivo.
+// A lógica do carrinho ("comanda") e escapeHtml vivem em carrinho.js.
 
 let produtosCardapio = [];
 let categoriaAtiva = "Todas";
@@ -9,9 +9,13 @@ const abas = document.getElementById("abas-categorias");
 
 function renderizarAbas() {
   const categorias = ["Todas", ...new Set(produtosCardapio.map((p) => p.categoria))];
-  abas.innerHTML = categorias.map((c) => `
-    <button class="aba ${c === categoriaAtiva ? "ativa" : ""}" data-categoria="${c}">${c}</button>
-  `).join("");
+  abas.innerHTML = categorias
+    .map(
+      (c) => `
+    <button type="button" class="aba ${c === categoriaAtiva ? "ativa" : ""}" data-categoria="${escapeHtml(c)}">${escapeHtml(c)}</button>
+  `
+    )
+    .join("");
 
   abas.querySelectorAll(".aba").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -23,35 +27,46 @@ function renderizarAbas() {
 }
 
 function renderizarGrade() {
-  const lista = categoriaAtiva === "Todas"
-    ? produtosCardapio
-    : produtosCardapio.filter((p) => p.categoria === categoriaAtiva);
+  const lista =
+    categoriaAtiva === "Todas"
+      ? produtosCardapio
+      : produtosCardapio.filter((p) => p.categoria === categoriaAtiva);
 
   if (lista.length === 0) {
     grade.innerHTML = `<p style="color:#8c8672">Nenhum item nessa categoria no momento.</p>`;
     return;
   }
 
-  grade.innerHTML = lista.map((p) => `
+  grade.innerHTML = lista
+    .map(
+      (p) => `
     <article class="prato">
-      <span class="categoria-tag">${p.categoria}</span>
-      <h3>${p.nome}</h3>
-      <p class="descricao">${p.descricao || ""}</p>
+      <span class="categoria-tag">${escapeHtml(p.categoria)}</span>
+      <h3>${escapeHtml(p.nome)}</h3>
+      <p class="descricao">${escapeHtml(p.descricao || "")}</p>
       <div class="rodape-prato">
         <span class="preco">${formatarPreco(p.preco)}</span>
-        <button class="botao-adicionar" onclick="adicionarProdutoAoCarrinho('${p.id}')">Adicionar</button>
+        <button type="button" class="botao-adicionar" data-produto-id="${escapeHtml(p.id)}">Adicionar</button>
       </div>
     </article>
-  `).join("");
+  `
+    )
+    .join("");
+
+  grade.querySelectorAll(".botao-adicionar[data-produto-id]").forEach((btn) => {
+    btn.addEventListener("click", () => adicionarProdutoAoCarrinho(btn.dataset.produtoId));
+  });
 }
 
 async function carregarCardapio() {
   try {
-    const resp = await fetch("/api/produtos");
-    produtosCardapio = await resp.json();
+    produtosCardapio = await carregarProdutosParaCarrinho();
+    if (!produtosCarregados) {
+      throw new Error();
+    }
     renderizarAbas();
     renderizarGrade();
-  } catch (e) {
+  } catch {
     grade.innerHTML = `<p class="aviso-erro">Não foi possível carregar o cardápio agora. Atualize a página em instantes.</p>`;
   }
 }
@@ -64,7 +79,7 @@ carregarCardapio();
   const ultimoPedidoId = localStorage.getItem("quentinhas_ultimo_pedido");
   const link = document.getElementById("link-meu-pedido");
   if (ultimoPedidoId && link) {
-    link.href = `pedido-confirmado.html?id=${ultimoPedidoId}`;
+    link.href = `pedido-confirmado.html?id=${encodeURIComponent(ultimoPedidoId)}`;
     link.style.display = "inline-flex";
   }
 })();

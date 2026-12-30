@@ -1,6 +1,5 @@
 // Bot do cardápio diário no WhatsApp — roda dentro do mesmo processo do site
-// (chamado a partir de server/index.js), pra usar uma única instância paga
-// no serviço de hospedagem em vez de duas.
+// (chamado a partir de server/index.js).
 //
 // Importante: iniciarBotWhatsapp() NUNCA derruba o processo (nada de
 // process.exit aqui) — se a configuração do bot estiver incompleta ou algo
@@ -9,98 +8,90 @@ const fs = require('fs');
 const path = require('path');
 const cron = require('node-cron');
 const pino = require('pino');
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  downloadMediaMessage,
-} = require('@whiskeysockets/baileys');
+
+let makeWASocket;
+let useMultiFileAuthState;
+let DisconnectReason;
+let downloadMediaMessage;
+let fetchLatestBaileysVersion;
+
+async function carregarBaileys() {
+  if (makeWASocket) return;
+  const baileys = await import('@whiskeysockets/baileys');
+  makeWASocket = baileys.default;
+  ({ useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion } = baileys);
+}
 
 const { getCardapioDoDia } = require('./cardapio');
+const { AUTH_DIR, ULTIMO_ENVIO_PATH, prepararPastas } = require('./caminhos');
+const { formatarDataLocal } = require('../disponibilidadeHoje');
 const {
   listarContatosTexto,
   adicionarContato,
   removerContato,
   carregarContatos,
   normalizarNumeroWhatsapp,
+  variacoesNumeroBR,
 } = require('./contatos');
 
-// A lib `libsignal` (dependência interna do Baileys, que implementa o
-// protocolo de criptografia do WhatsApp) loga "Closing session"/"Opening
-// session" direto no console sempre que renegocia a sessão com um contato —
-// é parte normal do protocolo (acontece ao mandar a 1ª mensagem do dia pra
-// alguém, por exemplo) e NÃO indica erro nem afeta a entrega da mensagem.
-// Esse log ignora o `logger: pino({ level: 'silent' })` passado pro
-// makeWASocket abaixo porque é um `console.info`/`console.warn` direto
-// dentro do node_modules/libsignal, não algo configurável pela lib.
-// Filtra só essas 4 mensagens específicas (prefixo exato) — todo o resto de
-// console.info/warn do processo continua passando normal.
-const PREFIXO_LOG_LIBSIGNAL = /^(Closing session|Opening session|Session already (closed|open))/;
-const consoleInfoOriginal = console.info.bind(console);
-const consoleWarnOriginal = console.warn.bind(console);
-console.info = (...args) => {
-  if (typeof args[0] === 'string' && PREFIXO_LOG_LIBSIGNAL.test(args[0])) return;
-  consoleInfoOriginal(...args);
-};
-console.warn = (...args) => {
-  if (typeof args[0] === 'string' && PREFIXO_LOG_LIBSIGNAL.test(args[0])) return;
-  consoleWarnOriginal(...args);
-};
-
-const OWNER_NUMBER = process.env.OWNER_NUMBER;
+const OWNER_NUMBER = normalizarNumeroWhatsapp(process.env.OWNER_NUMBER || '');
+const OWNER_VARIACOES = OWNER_NUMBER ? variacoesNumeroBR(OWNER_NUMBER) : new Set();
 const PREVIEW_CRON = process.env.PREVIEW_CRON || '0 9 * * *';
 const TIMEZONE = process.env.TIMEZONE || 'America/Fortaleza';
-const DELAY_MIN = parseInt(process.env.DELAY_MIN_SECONDS || '3', 10) * 1000;
-const DELAY_MAX = parseInt(process.env.DELAY_MAX_SECONDS || '8', 10) * 1000;
+const delayMinRaw = parseInt(process.env.DELAY_MIN_SECONDS || '3', 10);
+const delayMaxRaw = parseInt(process.env.DELAY_MAX_SECONDS || '8', 10);
+const DELAY_MIN = Math.max(1, Number.isFinite(delayMinRaw) ? delayMinRaw : 3) * 1000;
+const DELAY_MAX = Math.max(DELAY_MIN / 1000, Number.isFinite(delayMaxRaw) ? delayMaxRaw : 8) * 1000;
 
 const ownerJid = OWNER_NUMBER ? `${OWNER_NUMBER}@s.whatsapp.net` : null;
 
-// Referência pro socket ativo, usada só no encerramento gracioso abaixo.
-let sockAtual = null;
-
-// O Baileys grava a sessão (auth_info/) em disco de forma assíncrona e sem
-// proteção contra escrita cortada no meio (ver useMultiFileAuthState). Se o
-// processo for morto abruptamente (ex: Ctrl+C sem handler, ou kill -9)
-// enquanto uma dessas gravações está em andamento, o arquivo de sessão fica
-// corrompido — e é exatamente isso que causa mensagem "presa" sem decriptar
-// (aparece só 1 confirmação de envio, e "Aguardando mensagem" do outro lado).
-// Por isso, ao receber SIGINT/SIGTERM, fechamos a conexão do WhatsApp e
-// damos um instante pro Baileys terminar de gravar antes de sair de verdade
-// — em vez de deixar o Node matar o processo na hora.
-function registrarEncerramentoGracioso() {
-  let encerrando = false;
-  const encerrar = async (sinal) => {
-    if (encerrando) return;
-    encerrando = true;
-    console.log(`\n[whatsapp-bot] Recebido ${sinal} — encerrando a conexão do WhatsApp com cuidado antes de sair...`);
-    try {
-      sockAtual?.end(undefined); // fecha a conexão sem fazer logout (não invalida a sessão)
-    } catch {
-      // nada a fazer — o processo vai sair de qualquer forma, só queremos
-      // ter dado a chance de fechar limpo
-    }
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    process.exit(0);
-  };
-  process.on('SIGINT', () => encerrar('SIGINT'));
-  process.on('SIGTERM', () => encerrar('SIGTERM'));
-}
-registrarEncerramentoGracioso();
-
-// Estado do dia: qual imagem/legenda vai ser enviada e se ja foi confirmada
 let estadoDoDia = {
+  data: null,
   imagem: null,
   legenda: null,
   confirmado: false,
 };
 
+let conectado = false;
+const estadoEnvio = { enviando: false, enviados: 0, falhas: 0, total: 0 };
+
+function lerUltimoEnvio() {
+  try {
+    return JSON.parse(fs.readFileSync(ULTIMO_ENVIO_PATH, 'utf-8')).data || null;
+  } catch {
+    return null;
+  }
+}
+
+function gravarUltimoEnvio(data) {
+  try {
+    fs.mkdirSync(path.dirname(ULTIMO_ENVIO_PATH), { recursive: true });
+    fs.writeFileSync(ULTIMO_ENVIO_PATH, JSON.stringify({ data }), 'utf-8');
+  } catch (erro) {
+    console.error('[whatsapp-bot] Não consegui gravar a data do último envio:', erro.message);
+  }
+}
+
+function jaEnviadoHoje() {
+  return lerUltimoEnvio() === formatarDataLocal(new Date());
+}
+
+function garantirEstadoDeHoje() {
+  const hoje = formatarDataLocal(new Date());
+  if (estadoDoDia.data !== hoje) {
+    estadoDoDia = { data: hoje, imagem: null, legenda: null, confirmado: false };
+  }
+}
+
 function iniciarNovoDia() {
+  const hoje = formatarDataLocal(new Date());
   const cardapio = getCardapioDoDia();
   if (!cardapio) {
-    estadoDoDia = { imagem: null, legenda: null, confirmado: false };
+    estadoDoDia = { data: hoje, imagem: null, legenda: null, confirmado: false };
     return;
   }
   estadoDoDia = {
+    data: hoje,
     imagem: cardapio.imagem,
     legenda: cardapio.legenda,
     confirmado: false,
@@ -112,42 +103,28 @@ function esperarAleatorio() {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// JID "@lid" do dono. O WhatsApp vem migrando contas pra usar um
-// identificador opaco (Linked ID) em vez do número de telefone em algumas
-// conversas — então uma mensagem do dono pode chegar com
-// remoteJid = "<algumNumero>@lid" em vez de "<OWNER_NUMBER>@s.whatsapp.net",
-// mesmo sendo a mesma pessoa. Resolvido via sock.onWhatsApp (que devolve os
-// dois: `jid` tradicional e `lid`) e usado como alternativa aceita no filtro
-// de "mensagem é do dono" em messages.upsert, abaixo.
-let ownerLid = null;
-
 async function verificarNumeroDono(sock) {
   try {
     const resultado = await sock.onWhatsApp(OWNER_NUMBER);
     if (!resultado || resultado.length === 0 || !resultado[0].exists) {
       console.error(
         `⚠️ ATENÇÃO: o número "${OWNER_NUMBER}" configurado em OWNER_NUMBER NÃO foi encontrado no WhatsApp.\n` +
-        `Verifique se está no formato correto: código do país + DDD + número, só dígitos (ex: 5586999998888).\n` +
-        `As mensagens não vão chegar até isso ser corrigido.`
+          `Verifique se está no formato correto: código do país + DDD + número, só dígitos (ex: 5586999998888).\n` +
+          `As mensagens não vão chegar até isso ser corrigido.`
       );
       return;
     }
     console.log(`[whatsapp-bot] Número do dono confirmado no WhatsApp: ${resultado[0].jid}`);
-    if (resultado[0].lid) {
-      ownerLid = resultado[0].lid.includes('@') ? resultado[0].lid : `${resultado[0].lid}@lid`;
-      console.log(`[whatsapp-bot] LID do dono resolvido: ${ownerLid}`);
-    }
   } catch (erro) {
     console.error('[whatsapp-bot] Não consegui verificar o número do dono:', erro.message);
   }
 }
 
-// Ponto de entrada — chamado uma vez a partir de server/index.js.
 function iniciarBotWhatsapp() {
   if (!OWNER_NUMBER) {
     console.log(
       '[whatsapp-bot] OWNER_NUMBER não configurado no .env — bot do cardápio via WhatsApp desativado ' +
-      '(o site continua funcionando normalmente).'
+        '(o site continua funcionando normalmente).'
     );
     return;
   }
@@ -157,13 +134,87 @@ function iniciarBotWhatsapp() {
   });
 }
 
-async function conectar() {
-  const { state, saveCreds } = await useMultiFileAuthState(
-    path.join(__dirname, 'auth_info')
+let sockAtual = null;
+let cronAgendado = false;
+let tentativasReconexao = 0;
+
+function agendarPrevia() {
+  if (cronAgendado) return;
+  cronAgendado = true;
+  console.log(`[whatsapp-bot] Prévia agendada: "${PREVIEW_CRON}" no fuso ${TIMEZONE}`);
+
+  cron.schedule(
+    PREVIEW_CRON,
+    () => {
+      console.log(`[whatsapp-bot] [${new Date().toLocaleString('pt-BR')}] Disparando prévia agendada...`);
+      iniciarNovoDia();
+      if (!estadoDoDia.imagem) {
+        console.log('[whatsapp-bot] Sem cardápio pra hoje (domingo) - nenhuma prévia enviada.');
+        return;
+      }
+      if (!sockAtual) {
+        console.error('[whatsapp-bot] WhatsApp desconectado na hora da prévia — não consegui enviar.');
+        return;
+      }
+      enviarPreviaParaDono(sockAtual).catch((erro) => {
+        console.error('[whatsapp-bot] Erro ao enviar a prévia pro dono:', erro);
+      });
+    },
+    { timezone: TIMEZONE }
   );
+}
+
+function reconectarDepoisDeUmaPausa() {
+  tentativasReconexao += 1;
+  const espera = Math.min(60000, 3000 * 2 ** Math.min(tentativasReconexao - 1, 5));
+  console.log(`[whatsapp-bot] Nova tentativa de conexão em ${Math.round(espera / 1000)}s (tentativa ${tentativasReconexao}).`);
+  setTimeout(() => {
+    conectar().catch((erro) => {
+      console.error('[whatsapp-bot] Falha ao reconectar:', erro);
+      reconectarDepoisDeUmaPausa();
+    });
+  }, espera);
+}
+
+function soDigitos(jid) {
+  return String(jid || '').split('@')[0].split(':')[0];
+}
+
+function ehNumeroDoDono(jidOuNumero) {
+  const limpo = normalizarNumeroWhatsapp(soDigitos(jidOuNumero));
+  return Boolean(limpo && OWNER_VARIACOES.has(limpo));
+}
+
+async function mensagemEhDoDono(sock, msg) {
+  const { remoteJid, remoteJidAlt } = msg.key;
+  if (ehNumeroDoDono(remoteJid) || ehNumeroDoDono(remoteJidAlt)) return true;
+  if (remoteJid && remoteJid.endsWith('@lid')) {
+    try {
+      const numero = await sock.signalRepository?.lidMapping?.getPNForLID(remoteJid);
+      return ehNumeroDoDono(numero);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function conectar() {
+  await carregarBaileys();
+
+  prepararPastas();
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+
+  let version;
+  try {
+    ({ version } = await fetchLatestBaileysVersion());
+  } catch {
+    version = undefined;
+  }
 
   const sock = makeWASocket({
     auth: state,
+    version,
     logger: pino({ level: 'silent' }),
   });
   sockAtual = sock;
@@ -177,68 +228,60 @@ async function conectar() {
       require('qrcode-terminal').generate(qr, { small: true });
     }
     if (connection === 'close') {
-      const motivo = lastDisconnect?.error?.output?.statusCode;
-      const deveReconectar = motivo !== DisconnectReason.loggedOut;
-      console.log('[whatsapp-bot] Conexão encerrada.', motivo, 'Reconectando:', deveReconectar);
-      if (deveReconectar) {
-        conectar().catch((erro) => console.error('[whatsapp-bot] Falha ao reconectar:', erro));
+      if (sockAtual === sock) {
+        sockAtual = null;
+        conectado = false;
       }
+      const motivo = lastDisconnect?.error?.output?.statusCode;
+      const detalhe = lastDisconnect?.error?.message || '';
+      console.log('[whatsapp-bot] Conexão encerrada.', motivo, detalhe);
+
+      if (motivo === DisconnectReason.loggedOut) {
+        console.log(
+          '[whatsapp-bot] A sessão foi desconectada pelo celular. Apague o conteúdo da pasta ' +
+            'server/whatsapp-bot/auth_info/ e reinicie para escanear o QR code de novo.'
+        );
+        return;
+      }
+      if (motivo === 405) {
+        console.log(
+          '[whatsapp-bot] Erro 405: o WhatsApp recusou a conexão — quase sempre é a biblioteca desatualizada. ' +
+            'Rode: npm install @whiskeysockets/baileys@latest'
+        );
+      }
+      reconectarDepoisDeUmaPausa();
     } else if (connection === 'open') {
+      tentativasReconexao = 0;
+      conectado = true;
       console.log('[whatsapp-bot] Conectado ao WhatsApp com sucesso.');
       verificarNumeroDono(sock);
     }
   });
 
-  console.log(`[whatsapp-bot] Prévia agendada: "${PREVIEW_CRON}" no fuso ${TIMEZONE}`);
+  agendarPrevia();
 
-  // Agenda a mensagem de previa/aprovacao pro dono
-  cron.schedule(
-    PREVIEW_CRON,
-    () => {
-      console.log(`[whatsapp-bot] [${new Date().toLocaleString('pt-BR')}] Disparando prévia agendada...`);
-      iniciarNovoDia();
-      if (!estadoDoDia.imagem) {
-        console.log('[whatsapp-bot] Sem cardápio pra hoje (domingo) - nenhuma prévia enviada.');
-        return;
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    // Ignora sincronização de histórico/append ao reconectar para não reexecutar comandos antigos.
+    if (type && type !== 'notify') return;
+
+    for (const msg of messages || []) {
+      try {
+        if (!msg?.message) continue;
+        if (!(await mensagemEhDoDono(sock, msg))) continue;
+
+        const ehContatoCompartilhado = !!(msg.message.contactMessage || msg.message.contactsArrayMessage);
+        const texto =
+          msg.message.conversation ||
+          msg.message.extendedTextMessage?.text ||
+          msg.message.imageMessage?.caption ||
+          '';
+        if (!ehContatoCompartilhado && !texto.trim().startsWith('/')) continue;
+
+        await tratarMensagemDono(sock, msg);
+      } catch (erro) {
+        console.error('[whatsapp-bot] Erro ao tratar mensagem do dono (site continua no ar):', erro);
       }
-      enviarPreviaParaDono(sock).catch((erro) => {
-        console.error('[whatsapp-bot] Erro ao enviar a prévia pro dono:', erro);
-      });
-    },
-    { timezone: TIMEZONE }
-  );
-
-  sock.ev.on('messages.upsert', async ({ messages }) => {
-    const msg = messages[0];
-    if (!msg.message) return;
-
-    const remoteJid = msg.key.remoteJid;
-    let ehDoDono = remoteJid === ownerJid || (!!ownerLid && remoteJid === ownerLid);
-
-    // Fallback: chegou uma mensagem em formato @lid e ainda não tínhamos
-    // resolvido o LID do dono (ex: mensagem chegou muito rápido logo após
-    // conectar, antes de verificarNumeroDono terminar) — tenta resolver
-    // agora, uma vez, antes de decidir ignorar.
-    if (!ehDoDono && remoteJid?.endsWith('@lid') && !ownerLid) {
-      await verificarNumeroDono(sock);
-      ehDoDono = !!ownerLid && remoteJid === ownerLid;
     }
-
-    if (!ehDoDono) return; // não é o dono — ignora
-
-    const ehContatoCompartilhado = !!(msg.message.contactMessage || msg.message.contactsArrayMessage);
-    const texto =
-      msg.message.conversation ||
-      msg.message.extendedTextMessage?.text ||
-      msg.message.imageMessage?.caption ||
-      '';
-    // Só processa se começar com "/" (ou for um contato compartilhado, que
-    // normalmente não vem com legenda nenhuma) - isso evita que o bot tente
-    // reprocessar as próprias mensagens de resposta (relevante principalmente
-    // quando o número do bot e o número do dono são o mesmo, testando localmente)
-    if (!ehContatoCompartilhado && !texto.trim().startsWith('/')) return;
-
-    await tratarMensagemDono(sock, msg);
   });
 }
 
@@ -274,32 +317,56 @@ async function enviarPreviaParaDono(sock) {
   await sock.sendMessage(ownerJid, { text: texto });
 }
 
-// Extrai nome e número de um vCard (formato usado pelo WhatsApp ao
-// compartilhar um contato). Prioriza o parâmetro "waid" da linha TEL quando
-// existe — é o número já formatado pro WhatsApp, mais confiável do que tentar
-// reconstruir a partir do número visível (que pode ter máscara, +, espaços etc).
+async function resolverNumeroNoWhatsapp(sock, numero) {
+  try {
+    const [resultado] = (await sock.onWhatsApp(numero)) || [];
+    if (resultado && resultado.exists === false) return { existe: false, numero };
+    if (resultado && resultado.exists && String(resultado.jid).endsWith('@s.whatsapp.net')) {
+      return { existe: true, numero: soDigitos(resultado.jid) };
+    }
+  } catch (erro) {
+    console.warn('[whatsapp-bot] Não consegui verificar o número no WhatsApp agora:', erro.message);
+  }
+  return { existe: null, numero };
+}
+
+const ehPropriedade = (linha, nome) => new RegExp(`^(?:[\\w-]+\\.)?${nome}[;:]`, 'i').test(linha);
+const valorDaLinha = (linha) => linha.slice(linha.indexOf(':') + 1).trim();
+
 function parseVCard(vcard) {
-  const linhas = String(vcard || '').split(/\r?\n/);
+  const linhas = String(vcard || '').replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
 
-  // Algumas vCards (comum em contatos salvos no iPhone, ou com um rótulo
-  // customizado tipo "Celular"/"WhatsApp") prefixam a linha com um grupo
-  // ("item1.TEL;...", "item1.FN:...") em vez de "TEL;..."/"FN:..." puro —
-  // por isso não dá pra checar só startsWith('TEL')/startsWith('FN:').
-  const linhaFN = linhas.find((l) => /^(?:item\d+\.)?FN:/i.test(l));
-  const nome = linhaFN ? linhaFN.slice(linhaFN.indexOf(':') + 1).trim() : '';
-
-  // Pode haver mais de uma linha TEL (celular, trabalho, casa...). Prioriza
-  // a que tiver "waid=" — confirma que é o número cadastrado no WhatsApp.
-  const linhasTel = linhas.filter((l) => /^(?:item\d+\.)?TEL/i.test(l));
-  const linhaTel = linhasTel.find((l) => /waid=/.test(l)) || linhasTel[0];
-
-  let numero = '';
-  if (linhaTel) {
-    const waidMatch = linhaTel.match(/waid=(\d+)/);
-    numero = waidMatch ? waidMatch[1] : (linhaTel.split(':').pop() || '');
+  let nome = '';
+  const linhaFN = linhas.find((l) => ehPropriedade(l, 'FN'));
+  if (linhaFN) nome = valorDaLinha(linhaFN);
+  if (!nome) {
+    const linhaN = linhas.find((l) => ehPropriedade(l, 'N'));
+    if (linhaN) {
+      const [sobrenome = '', primeiro = ''] = valorDaLinha(linhaN).split(';');
+      nome = `${primeiro} ${sobrenome}`.trim();
+    }
   }
 
-  return { nome, numero: normalizarNumeroWhatsapp(numero) };
+  const telefones = linhas
+    .filter((l) => ehPropriedade(l, 'TEL'))
+    .sort((a, b) => Number(/waid=\d+/i.test(b)) - Number(/waid=\d+/i.test(a)));
+
+  let numero = '';
+  for (const linha of telefones) {
+    const waid = linha.match(/waid=(\d+)/i);
+    numero = normalizarNumeroWhatsapp(waid ? waid[1] : valorDaLinha(linha));
+    if (numero) break;
+  }
+
+  return { nome, numero };
+}
+
+function estruturaDoVCard(vcard) {
+  return String(vcard || '')
+    .split(/\r?\n/)
+    .map((l) => l.split(':')[0].replace(/=[^;:]*/g, '=…'))
+    .filter(Boolean)
+    .join(' | ');
 }
 
 async function tratarContatosCompartilhados(sock, msg) {
@@ -323,11 +390,18 @@ async function tratarContatosCompartilhados(sock, msg) {
   let adicionados = 0;
   let duplicados = 0;
   let invalidos = 0;
+  let foraDoWhatsapp = 0;
 
   for (const vcard of vcards) {
-    const { nome, numero } = parseVCard(vcard);
-    if (!numero) {
+    const { nome, numero: numeroLido } = parseVCard(vcard);
+    if (!numeroLido) {
+      console.warn('[whatsapp-bot] Contato compartilhado sem número legível. Campos do vCard:', estruturaDoVCard(vcard));
       invalidos += 1;
+      continue;
+    }
+    const { existe, numero } = await resolverNumeroNoWhatsapp(sock, numeroLido);
+    if (existe === false) {
+      foraDoWhatsapp += 1;
       continue;
     }
     const resultado = adicionarContato(numero, nome);
@@ -339,15 +413,18 @@ async function tratarContatosCompartilhados(sock, msg) {
   if (adicionados > 0) partes.push(`${adicionados} contato(s) adicionado(s)`);
   if (duplicados > 0) partes.push(`${duplicados} já estavam na lista`);
   if (invalidos > 0) partes.push(`${invalidos} sem número válido`);
+  if (foraDoWhatsapp > 0) partes.push(`${foraDoWhatsapp} sem WhatsApp`);
 
+  const dica =
+    invalidos > 0
+      ? '\n\nQuando o WhatsApp não manda o número junto com o contato, use /add 5586999998888 Nome.'
+      : '';
   await sock.sendMessage(ownerJid, {
-    text: `📇 ${partes.join(', ')}.\n\nUse /c pra ver a lista completa.`,
+    text: `📇 ${partes.join(', ')}.\n\nUse /c pra ver a lista completa.${dica}`,
   });
 }
 
 async function tratarMensagemDono(sock, msg) {
-  // Contato(s) compartilhado(s) direto do WhatsApp — não tem texto de
-  // comando, então é tratado antes de tentar interpretar como "/algo".
   if (msg.message.contactMessage || msg.message.contactsArrayMessage) {
     await tratarContatosCompartilhados(sock, msg);
     return;
@@ -359,23 +436,6 @@ async function tratarMensagemDono(sock, msg) {
     msg.message.imageMessage?.caption ||
     '';
   const comando = texto.trim().split(' ')[0].toLowerCase();
-
-  if (comando === '/ver') {
-    // Só inicializa o dia se ainda não tiver nada carregado (ex: primeiro
-    // /ver do dia, ou servidor acabou de subir). Se o dono já trocou a
-    // imagem com /m, estadoDoDia.imagem já está preenchido — chamar
-    // iniciarNovoDia() de novo aqui jogaria esse override fora e voltaria
-    // pra imagem padrão do calendário, que era exatamente o bug.
-    if (!estadoDoDia.imagem) {
-      iniciarNovoDia();
-    }
-    if (!estadoDoDia.imagem) {
-      await sock.sendMessage(ownerJid, { text: 'Sem cardápio pra hoje (domingo) — nada pra mostrar.' });
-      return;
-    }
-    await enviarPreviaParaDono(sock);
-    return;
-  }
 
   if (comando === '/c') {
     const lista = listarContatosTexto();
@@ -390,10 +450,20 @@ async function tratarMensagemDono(sock, msg) {
 
   if (comando === '/add') {
     const partes = texto.trim().split(' ');
-    const numero = partes[1];
+    const numeroDigitado = partes[1];
     const nome = partes.slice(2).join(' ');
-    if (!numero) {
+    if (!numeroDigitado) {
       await sock.sendMessage(ownerJid, { text: 'Uso: /add 5586999998888 Nome do cliente' });
+      return;
+    }
+    const numeroNormalizado = normalizarNumeroWhatsapp(numeroDigitado);
+    if (!numeroNormalizado) {
+      await sock.sendMessage(ownerJid, { text: 'Número inválido. Informe código do país + DDD + número (ex: 5586999998888).' });
+      return;
+    }
+    const { existe, numero } = await resolverNumeroNoWhatsapp(sock, numeroNormalizado);
+    if (existe === false) {
+      await sock.sendMessage(ownerJid, { text: 'Esse número não está no WhatsApp. Confira o DDD e os dígitos.' });
       return;
     }
     const resultado = adicionarContato(numero, nome);
@@ -428,10 +498,20 @@ async function tratarMensagemDono(sock, msg) {
       });
       return;
     }
+    garantirEstadoDeHoje();
+    if (!estadoDoDia.legenda) {
+      iniciarNovoDia();
+    }
     const buffer = await downloadMediaMessage(msg, 'buffer', {});
     const novoCaminho = path.join(__dirname, 'images', 'override-hoje.jpg');
+    fs.mkdirSync(path.dirname(novoCaminho), { recursive: true });
     fs.writeFileSync(novoCaminho, buffer);
+    estadoDoDia.data = formatarDataLocal(new Date());
     estadoDoDia.imagem = novoCaminho;
+    if (!estadoDoDia.legenda) {
+      const link = process.env.PUBLIC_URL || '';
+      estadoDoDia.legenda = link ? `Cardápio do dia\n\nPeça já: ${link}` : 'Cardápio do dia';
+    }
     estadoDoDia.confirmado = false;
     await sock.sendMessage(ownerJid, {
       text: 'Imagem de hoje atualizada. Envie /s quando estiver tudo certo para disparar.',
@@ -440,8 +520,24 @@ async function tratarMensagemDono(sock, msg) {
   }
 
   if (comando === '/s') {
-    if (estadoDoDia.confirmado) {
+    garantirEstadoDeHoje();
+    if (estadoEnvio.enviando) {
+      await sock.sendMessage(ownerJid, { text: 'Já existe um envio em andamento.' });
+      return;
+    }
+    if (estadoDoDia.confirmado || jaEnviadoHoje()) {
       await sock.sendMessage(ownerJid, { text: 'Já foi enviado hoje.' });
+      return;
+    }
+    if (!estadoDoDia.imagem) {
+      iniciarNovoDia();
+    }
+    if (!estadoDoDia.imagem) {
+      await sock.sendMessage(ownerJid, { text: 'Não há cardápio configurado pra hoje (domingo).' });
+      return;
+    }
+    if (carregarContatos().length === 0) {
+      await sock.sendMessage(ownerJid, { text: 'A lista de contatos está vazia. Adicione contatos antes de enviar.' });
       return;
     }
     estadoDoDia.confirmado = true;
@@ -451,15 +547,17 @@ async function tratarMensagemDono(sock, msg) {
   }
 
   await sock.sendMessage(ownerJid, {
-    text: 'Comando não reconhecido. Use /c, /s, /m ou /ver.',
+    text: 'Comando não reconhecido. Use /c, /s ou /m.',
   });
 }
 
 async function enviarParaClientes(sock) {
   let imagemBuffer;
   try {
+    if (!estadoDoDia.imagem) throw new Error('Nenhuma imagem preparada para hoje.');
     imagemBuffer = fs.readFileSync(estadoDoDia.imagem);
   } catch (erro) {
+    estadoDoDia.confirmado = false;
     console.error('[whatsapp-bot] Falha ao ler a imagem do dia:', erro.message);
     await sock.sendMessage(ownerJid, {
       text: `⚠️ Não consegui ler a imagem do cardápio (${estadoDoDia.imagem}). Envio cancelado.`,
@@ -468,27 +566,71 @@ async function enviarParaClientes(sock) {
   }
 
   const contatos = carregarContatos();
-  let enviados = 0;
-  let falhas = 0;
+  Object.assign(estadoEnvio, { enviando: true, enviados: 0, falhas: 0, total: contatos.length });
+  let marcouEnvioHoje = false;
 
-  for (const contato of contatos) {
-    const jid = `${contato.numero}@s.whatsapp.net`;
-    try {
-      await sock.sendMessage(jid, {
-        image: imagemBuffer,
-        caption: estadoDoDia.legenda,
-      });
-      enviados += 1;
-    } catch (erro) {
-      console.error(`[whatsapp-bot] Falha ao enviar para ${contato.numero}:`, erro.message);
-      falhas += 1;
+  try {
+    for (const contato of contatos) {
+      try {
+        const { existe, numero } = await resolverNumeroNoWhatsapp(sock, contato.numero);
+        if (existe === false) {
+          console.error(`[whatsapp-bot] ${contato.numero} não está no WhatsApp — pulado.`);
+          estadoEnvio.falhas += 1;
+          continue;
+        }
+        await sock.sendMessage(`${numero}@s.whatsapp.net`, {
+          image: imagemBuffer,
+          caption: estadoDoDia.legenda || '',
+        });
+        estadoEnvio.enviados += 1;
+        if (!marcouEnvioHoje) {
+          gravarUltimoEnvio(formatarDataLocal(new Date()));
+          marcouEnvioHoje = true;
+        }
+      } catch (erro) {
+        console.error(`[whatsapp-bot] Falha ao enviar para ${contato.numero}:`, erro.message);
+        estadoEnvio.falhas += 1;
+      }
+      await esperarAleatorio();
     }
-    await esperarAleatorio();
+  } finally {
+    estadoEnvio.enviando = false;
+    // Se nenhuma mensagem foi entregue, libera nova tentativa.
+    if (!marcouEnvioHoje) {
+      estadoDoDia.confirmado = false;
+    }
   }
 
   await sock.sendMessage(ownerJid, {
-    text: `Envio concluído: ${enviados} enviados, ${falhas} falharam.`,
+    text: `Envio concluído: ${estadoEnvio.enviados} enviados, ${estadoEnvio.falhas} falharam.`,
   });
 }
 
-module.exports = { iniciarBotWhatsapp };
+function obterStatusPainel() {
+  return {
+    botAtivo: Boolean(OWNER_NUMBER),
+    conectado,
+    contatos: carregarContatos().length,
+    enviadoHoje: jaEnviadoHoje(),
+    envio: { ...estadoEnvio },
+  };
+}
+
+function enviarPeloPainel() {
+  if (!OWNER_NUMBER) return { ok: false, erro: 'O bot do WhatsApp não está configurado (OWNER_NUMBER).' };
+  if (!conectado || !sockAtual) return { ok: false, erro: 'O WhatsApp não está conectado agora. Tente de novo em instantes.' };
+  if (estadoEnvio.enviando) return { ok: false, erro: 'Já existe um envio em andamento.' };
+  if (jaEnviadoHoje()) return { ok: false, erro: 'O cardápio de hoje já foi enviado.' };
+  if (carregarContatos().length === 0) return { ok: false, erro: 'A lista de contatos está vazia.' };
+
+  iniciarNovoDia();
+  if (!estadoDoDia.imagem) return { ok: false, erro: 'Não há cardápio configurado pra hoje (domingo).' };
+
+  estadoDoDia.confirmado = true;
+  enviarParaClientes(sockAtual).catch((erro) => {
+    console.error('[whatsapp-bot] Erro durante o envio pelo painel:', erro);
+  });
+  return { ok: true };
+}
+
+module.exports = { iniciarBotWhatsapp, obterStatusPainel, enviarPeloPainel, parseVCard };

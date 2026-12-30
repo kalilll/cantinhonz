@@ -8,3 +8,14 @@ server/whatsapp-bot/auth_info/*
 
 # Imagem enviada via comando /m — é conteúdo do dia, não um arquivo do projeto.
 server/whatsapp-bot/images/override-hoje.jpg
+
+# Imagens geradas em tempo de execução pelo gerador de cardápio (gerarCardapio.js)
+server/whatsapp-bot/images/gerado-hoje.png
+server/whatsapp-bot/images/preview.png
+
+# Data do último envio do cardápio (estado do bot)
+server/whatsapp-bot/data/ultimo-envio.json
+
+# Dados operacionais com informações pessoais de clientes (não versionar)
+server/data/pedidos.json
+server/whatsapp-bot/data/contatos.json

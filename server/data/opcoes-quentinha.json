@@ -4,7 +4,7 @@
       "id": "p",
       "nome": "Pequena",
       "preco": 14.9,
-      "ativo": true
+      "ativo": false
     },
     {
       "id": "m",
@@ -16,7 +16,7 @@
       "id": "g",
       "nome": "Grande",
       "preco": 22.9,
-      "ativo": true
+      "ativo": false
     }
   ],
   "grupos": [
@@ -236,70 +236,34 @@
           "precoExtra": 8
         },
         {
-          "id": "fanta-laranja-1l",
-          "nome": "Fanta Laranja 1L",
-          "ativo": true,
-          "precoExtra": 8
-        },
-        {
           "id": "guarana-antarctica-1l",
           "nome": "Guaraná Antarctica 1L",
           "ativo": true,
           "precoExtra": 8
         },
         {
-          "id": "pepsi-1l",
-          "nome": "Pepsi 1L",
+          "id": "coca-cola-zero-600ml",
+          "nome": "Coca-Cola Zero 600 mL",
           "ativo": true,
-          "precoExtra": 8
+          "precoExtra": 6
         },
         {
-          "id": "coca-cola-lata",
-          "nome": "Coca-Cola Lata",
+          "id": "coca-cola-600ml",
+          "nome": "Coca-Cola 600 mL",
           "ativo": true,
-          "precoExtra": 5
+          "precoExtra": 6
         },
         {
-          "id": "fanta-laranja-lata",
-          "nome": "Fanta Laranja Lata",
+          "id": "coca-cola-zero-250ml",
+          "nome": "Coca-Cola Zero 250 mL",
           "ativo": true,
-          "precoExtra": 5
-        },
-        {
-          "id": "guarana-antarctica-lata",
-          "nome": "Guaraná Antarctica Lata",
-          "ativo": true,
-          "precoExtra": 5
-        },
-        {
-          "id": "pepsi-lata",
-          "nome": "Pepsi Lata",
-          "ativo": true,
-          "precoExtra": 5
+          "precoExtra": 4
         },
         {
           "id": "coca-cola-250ml",
-          "nome": "Coca-Cola 250mL",
+          "nome": "Coca-Cola 250 mL",
           "ativo": true,
-          "precoExtra": 3
-        },
-        {
-          "id": "fanta-laranja-250ml",
-          "nome": "Fanta Laranja 250mL",
-          "ativo": true,
-          "precoExtra": 3
-        },
-        {
-          "id": "guarana-antarctica-250ml",
-          "nome": "Guaraná Antarctica 250mL",
-          "ativo": true,
-          "precoExtra": 3
-        },
-        {
-          "id": "pepsi-250ml",
-          "nome": "Pepsi 250mL",
-          "ativo": true,
-          "precoExtra": 3
+          "precoExtra": 4
         }
       ]
     },

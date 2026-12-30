@@ -1,46 +1,78 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
-const CONTATOS_PATH = path.join(__dirname, 'data', 'contatos.json');
+const { CONTATOS_PATH, prepararPastas } = require('./caminhos');
+
+prepararPastas();
 
 function carregarContatos() {
-  const raw = fs.readFileSync(CONTATOS_PATH, 'utf-8');
-  return JSON.parse(raw);
+  try {
+    const raw = fs.readFileSync(CONTATOS_PATH, 'utf-8').trim();
+    return raw ? JSON.parse(raw) : [];
+  } catch (erro) {
+    if (erro.code === 'ENOENT') return [];
+    throw erro;
+  }
 }
 
 function salvarContatos(contatos) {
-  fs.writeFileSync(CONTATOS_PATH, JSON.stringify(contatos, null, 2), 'utf-8');
+  const temp = `${CONTATOS_PATH}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(contatos, null, 2), 'utf-8');
+    fs.renameSync(temp, CONTATOS_PATH);
+  } catch (erro) {
+    try {
+      if (fs.existsSync(temp)) fs.unlinkSync(temp);
+    } catch {
+      // ignora erro ao remover arquivo temporário
+    }
+    throw erro;
+  }
 }
 
-// Deixa o número só com dígitos e garante o código do país (55) na frente.
-// Sem isso, um número digitado no checkout como "(83) 90000-0000" (sem o 55)
-// nunca bateria com o mesmo número já salvo como "5583900000000" — usado
-// tanto pelo comando /add quanto pela inscrição feita no checkout do site.
+// Deixa o número só com dígitos e garante o código do país (55) para números BR.
+// Rejeita entradas curtas/longas demais para evitar sujeira na lista de contatos.
 function normalizarNumeroWhatsapp(numero) {
   const digitos = String(numero || '').replace(/\D/g, '');
   if (!digitos) return '';
-  // DDD (2 dígitos) + número (8 ou 9 dígitos), sem o código do país.
   if (digitos.length === 10 || digitos.length === 11) return `55${digitos}`;
-  return digitos;
+  if (digitos.length >= 12 && digitos.length <= 15) return digitos;
+  return '';
+}
+
+// No Brasil, o mesmo celular pode estar salvo com ou sem o 9º dígito
+// (55 + DDD + 9XXXXXXXX vs 55 + DDD + XXXXXXXX). Gera ambas as formas para
+// evitar duplicados e falsos negativos na verificação do checkout.
+function variacoesNumeroBR(numeroLimpo) {
+  const variacoes = new Set([numeroLimpo]);
+  if (numeroLimpo.startsWith('55') && numeroLimpo.length === 13 && numeroLimpo[4] === '9') {
+    variacoes.add(`55${numeroLimpo.slice(2, 4)}${numeroLimpo.slice(5)}`);
+  } else if (numeroLimpo.startsWith('55') && numeroLimpo.length === 12) {
+    variacoes.add(`55${numeroLimpo.slice(2, 4)}9${numeroLimpo.slice(4)}`);
+  }
+  return variacoes;
 }
 
 function jaEstaNaLista(numero) {
   const numeroLimpo = normalizarNumeroWhatsapp(numero);
   if (!numeroLimpo) return false;
+  const variacoes = variacoesNumeroBR(numeroLimpo);
   const contatos = carregarContatos();
-  return contatos.some((c) => c.numero === numeroLimpo);
+  return contatos.some((c) => variacoes.has(c.numero));
 }
 
 function adicionarContato(numero, nome) {
   const contatos = carregarContatos();
   const numeroLimpo = normalizarNumeroWhatsapp(numero);
   if (!numeroLimpo) {
-    return { ok: false, motivo: 'Número inválido.' };
+    return { ok: false, motivo: 'Número inválido. Informe DDD + número (ex: 5586999998888).' };
   }
-  if (contatos.some((c) => c.numero === numeroLimpo)) {
+  const variacoes = variacoesNumeroBR(numeroLimpo);
+  if (contatos.some((c) => variacoes.has(c.numero))) {
     return { ok: false, motivo: 'Esse número já está na lista.' };
   }
-  contatos.push({ numero: numeroLimpo, nome: nome || numeroLimpo });
+  contatos.push({ numero: numeroLimpo, nome: String(nome || '').trim() || numeroLimpo });
   salvarContatos(contatos);
   return { ok: true, contatos };
 }
@@ -48,7 +80,11 @@ function adicionarContato(numero, nome) {
 function removerContato(numero) {
   const contatos = carregarContatos();
   const numeroLimpo = normalizarNumeroWhatsapp(numero);
-  const novaLista = contatos.filter((c) => c.numero !== numeroLimpo);
+  if (!numeroLimpo) {
+    return { ok: false, motivo: 'Número inválido.' };
+  }
+  const variacoes = variacoesNumeroBR(numeroLimpo);
+  const novaLista = contatos.filter((c) => !variacoes.has(c.numero));
   if (novaLista.length === contatos.length) {
     return { ok: false, motivo: 'Não encontrei esse número na lista.' };
   }
@@ -68,6 +104,7 @@ module.exports = {
   carregarContatos,
   salvarContatos,
   normalizarNumeroWhatsapp,
+  variacoesNumeroBR,
   jaEstaNaLista,
   adicionarContato,
   removerContato,

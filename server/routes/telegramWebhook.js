@@ -1,6 +1,11 @@
 const express = require("express");
 const { atualizarStatusPedido, ErroStatusPedido } = require("../pedidosService");
-const { responderCliqueBotao } = require("../notificacoes");
+const {
+  responderCliqueBotao,
+  obterSecretWebhookTelegram,
+  chatAutorizadoTelegram,
+} = require("../notificacoes");
+const { compararSeguro } = require("../middleware/seguranca");
 
 const router = express.Router();
 
@@ -11,17 +16,32 @@ const ACAO_PARA_STATUS = {
   entregue: "entregue",
 };
 
-// O Telegram chama esta rota sempre que alguém interage com o bot (nesse
-// caso, só nos importa quando alguém clica num botão das notificações).
+// O Telegram chama esta rota sempre que alguém interage com o bot.
+// Valida o token secreto (X-Telegram-Bot-Api-Secret-Token) e o chat autorizado
+// para impedir manipulação externa de status de pedidos.
 router.post("/webhook", async (req, res) => {
-  // Sempre responde 200 rápido — o Telegram para de tentar reenviar depois disso.
+  const secretEsperado = obterSecretWebhookTelegram();
+  const secretRecebido = req.headers["x-telegram-bot-api-secret-token"];
+
+  if (!secretEsperado || typeof secretRecebido !== "string" || !compararSeguro(secretRecebido, secretEsperado)) {
+    return res.sendStatus(401);
+  }
+
+  // Responde 200 rápido para o Telegram não ficar reenviando.
   res.sendStatus(200);
 
   try {
     const callback = req.body?.callback_query;
     if (!callback) return;
 
-    const [acao, pedidoId] = (callback.data || "").split(":");
+    const chatId = callback.message?.chat?.id;
+    if (!chatAutorizadoTelegram(chatId)) {
+      console.warn("[Telegram] Callback ignorado de chat não autorizado:", chatId);
+      await responderCliqueBotao(callback.id, "Sem permissão para alterar pedidos.");
+      return;
+    }
+
+    const [acao, pedidoId] = String(callback.data || "").split(":");
     const novoStatus = ACAO_PARA_STATUS[acao];
 
     if (!novoStatus || !pedidoId) {
@@ -30,7 +50,7 @@ router.post("/webhook", async (req, res) => {
     }
 
     try {
-      await atualizarStatusPedido(pedidoId, novoStatus);
+      await atualizarStatusPedido(pedidoId, novoStatus, { origem: "telegram" });
       await responderCliqueBotao(callback.id, "Status atualizado ✅");
     } catch (erro) {
       if (erro instanceof ErroStatusPedido) {

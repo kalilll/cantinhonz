@@ -1,9 +1,16 @@
-function formatarPreco(valor) {
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+function escapeHtml(texto) {
+  return String(texto ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-// Etapas do pedido, em ordem. "aguardando_pagamento" só aparece pra quem pagou
-// online; pedidos em dinheiro já começam direto em "pago".
+function formatarPreco(valor) {
+  return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 const ETAPAS_ONLINE = [
   { status: "aguardando_pagamento", rotulo: "Aguardando pagamento", icone: "⏳" },
   { status: "pago", rotulo: "Pagamento confirmado", icone: "✓" },
@@ -14,12 +21,14 @@ const ETAPAS_ONLINE = [
 const ETAPAS_DINHEIRO = ETAPAS_ONLINE.filter((e) => e.status !== "aguardando_pagamento");
 
 const STATUS_EM_ANDAMENTO = ["aguardando_pagamento", "pago", "em_preparo", "saiu_para_entrega"];
+const STATUS_CONFIRMADOS = ["aguardando_pagamento", "pago", "em_preparo", "saiu_para_entrega", "entregue"];
 
 const conteudo = document.getElementById("conteudo");
 const params = new URLSearchParams(window.location.search);
 const pedidoId = params.get("id") || localStorage.getItem("quentinhas_ultimo_pedido");
 
 let timeoutAtualizacao = null;
+let pedidoJaCarregado = false;
 
 function montarLinhaDoTempo(pedido) {
   if (pedido.status === "pagamento_recusado") {
@@ -29,24 +38,26 @@ function montarLinhaDoTempo(pedido) {
   const etapas = pedido.formaPagamento === "dinheiro" ? ETAPAS_DINHEIRO : ETAPAS_ONLINE;
   const indiceAtual = etapas.findIndex((e) => e.status === pedido.status);
 
-  const passos = etapas.map((etapa, idx) => {
-    let classe = "pendente";
-    let conteudoBolinha = idx + 1;
-    if (idx < indiceAtual) {
-      classe = "concluida";
-      conteudoBolinha = "✓";
-    } else if (idx === indiceAtual) {
-      classe = "atual";
-      conteudoBolinha = etapa.icone;
-    }
-    return `
+  const passos = etapas
+    .map((etapa, idx) => {
+      let classe = "pendente";
+      let conteudoBolinha = idx + 1;
+      if (idx < indiceAtual) {
+        classe = "concluida";
+        conteudoBolinha = "✓";
+      } else if (idx === indiceAtual) {
+        classe = "atual";
+        conteudoBolinha = etapa.icone;
+      }
+      return `
       <div class="etapa-tempo ${classe}">
         <div class="linha-conectora"></div>
         <div class="bolinha">${conteudoBolinha}</div>
         <div class="rotulo-etapa">${etapa.rotulo}</div>
       </div>
     `;
-  }).join("");
+    })
+    .join("");
 
   return `<div class="linha-do-tempo">${passos}</div>`;
 }
@@ -54,9 +65,10 @@ function montarLinhaDoTempo(pedido) {
 function mensagemAtual(pedido) {
   const mensagens = {
     aguardando_pagamento: "Aguardando a confirmação do seu pagamento...",
-    pago: pedido.formaPagamento === "dinheiro"
-      ? "Pedido confirmado! Pague em dinheiro na entrega."
-      : "Pagamento confirmado! Seu pedido já está sendo preparado.",
+    pago:
+      pedido.formaPagamento === "dinheiro"
+        ? "Pedido confirmado! Pague em dinheiro na entrega."
+        : "Pagamento confirmado! Seu pedido já está sendo preparado.",
     em_preparo: "Sua quentinha está sendo preparada na cozinha.",
     saiu_para_entrega: "Seu pedido saiu para entrega! Já já chega aí.",
     entregue: "Pedido entregue. Bom apetite! 🍱",
@@ -78,9 +90,15 @@ async function carregarPedido() {
   }
 
   try {
-    const resp = await fetch(`/api/pedidos/${pedidoId}`);
+    const resp = await fetch(`/api/pedidos/${encodeURIComponent(pedidoId)}`);
     if (!resp.ok) throw new Error();
     const pedido = await resp.json();
+    pedidoJaCarregado = true;
+
+    // Limpa o carrinho quando o cliente chega na tela de confirmação de um pedido válido.
+    if (STATUS_CONFIRMADOS.includes(pedido.status)) {
+      localStorage.removeItem("quentinhas_carrinho");
+    }
 
     let blocoPagamento = "";
     if (pedido.formaPagamento === "dinheiro") {
@@ -90,16 +108,16 @@ async function carregarPedido() {
     }
 
     conteudo.innerHTML = `
-      <h2 style="font-family:var(--fonte-titulo); margin-top:0;">Pedido #${pedido.id.slice(0, 8)}</h2>
-      <div class="${classeAviso(pedido)}">${mensagemAtual(pedido)}</div>
+      <h2 style="font-family:var(--fonte-titulo); margin-top:0;">Pedido #${escapeHtml(pedido.id.slice(0, 8))}</h2>
+      <div class="${classeAviso(pedido)}">${escapeHtml(mensagemAtual(pedido))}</div>
       ${montarLinhaDoTempo(pedido)}
       <p style="font-family:var(--fonte-ticket); font-size:22px; font-weight:700; margin: 16px 0;">
         ${formatarPreco(pedido.total)}
       </p>
       ${blocoPagamento}
       <p style="font-size:14px; color:#55503f;">
-        Entrega em: ${pedido.cliente.endereco}${pedido.bairro ? ` — ${pedido.bairro.nome}` : ""}${pedido.frete ? ` — ${pedido.frete.distanciaKm} km` : ""}<br>
-        Contato: ${pedido.cliente.telefone}
+        Entrega em: ${escapeHtml(pedido.cliente?.endereco || "")}${pedido.frete ? ` — ${escapeHtml(pedido.frete.distanciaKm)} km` : ""}<br>
+        Contato: ${escapeHtml(pedido.cliente?.telefone || "")}
       </p>
       <p class="aviso-acompanhar">
         Salve esse link ou volte a esta página pra acompanhar seu pedido — a
@@ -110,15 +128,19 @@ async function carregarPedido() {
 
     localStorage.setItem("quentinhas_ultimo_pedido", pedido.id);
 
-    // Continua verificando automaticamente enquanto o pedido está em
-    // andamento, pra a página atualizar sozinha sem precisar recarregar.
     clearTimeout(timeoutAtualizacao);
     if (STATUS_EM_ANDAMENTO.includes(pedido.status)) {
       const intervalo = pedido.status === "aguardando_pagamento" ? 4000 : 10000;
       timeoutAtualizacao = setTimeout(carregarPedido, intervalo);
     }
   } catch {
-    conteudo.innerHTML = `<div class="aviso-erro">Não foi possível carregar o status do pedido.</div>`;
+    if (!pedidoJaCarregado) {
+      conteudo.innerHTML = `<div class="aviso-erro">Não foi possível carregar o status do pedido.</div><a href="index.html">Voltar ao cardápio</a>`;
+    } else {
+      // Erro momentâneo de rede durante o polling: mantém a tela atual e tenta novamente.
+      clearTimeout(timeoutAtualizacao);
+      timeoutAtualizacao = setTimeout(carregarPedido, 10000);
+    }
   }
 }
 

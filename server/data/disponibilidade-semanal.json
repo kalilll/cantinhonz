@@ -1,35 +1,13 @@
 {
   "domingo": {
-    "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico"
-    ],
-    "acompanhamentos": [
-      "legumes-salteados",
-      "arroz-integral"
-    ],
-    "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho"
-    ],
-    "adicionais": [
-      "bacon",
-      "ovo-extra",
-      "queijo",
-      "proteina-extra"
-    ],
-    "gmrxjk25a": []
+    "proteinas": [],
+    "acompanhamentos": [],
+    "salada": [],
+    "adicionais": [],
+    "talher": []
   },
   "segunda": {
     "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico",
       "costela-ao-molho",
       "frango-assado",
       "figado-acebolado",
@@ -40,31 +18,19 @@
       "feijao",
       "farofa",
       "pure-batata",
-      "macarrao",
-      "legumes-salteados",
-      "arroz-integral"
+      "macarrao"
     ],
     "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho",
       "crua",
       "cozida"
     ],
     "adicionais": [
       "coca-cola-1l",
-      "coca-cola-lata",
-      "coca-cola-250ml",
       "guarana-antarctica-1l",
-      "guarana-antarctica-lata",
-      "guarana-antarctica-250ml",
-      "fanta-laranja-1l",
-      "fanta-laranja-lata",
-      "fanta-laranja-250ml",
-      "pepsi-1l",
-      "pepsi-lata",
-      "pepsi-250ml"
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
     ],
     "talher": [
       "sim",
@@ -73,10 +39,6 @@
   },
   "terca": {
     "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico",
       "mao-de-vaca",
       "frango-assado",
       "bisteca-suina",
@@ -88,31 +50,19 @@
       "feijao",
       "farofa",
       "pure-batata",
-      "macarrao",
-      "legumes-salteados",
-      "arroz-integral"
+      "macarrao"
     ],
     "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho",
       "crua",
       "cozida"
     ],
     "adicionais": [
       "coca-cola-1l",
-      "coca-cola-lata",
-      "coca-cola-250ml",
-      "guarana-antarctica-250ml",
-      "guarana-antarctica-lata",
       "guarana-antarctica-1l",
-      "fanta-laranja-1l",
-      "fanta-laranja-lata",
-      "fanta-laranja-250ml",
-      "pepsi-250ml",
-      "pepsi-lata",
-      "pepsi-1l"
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
     ],
     "talher": [
       "sim",
@@ -121,10 +71,6 @@
   },
   "quarta": {
     "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico",
       "assado-de-panela",
       "frango-assado",
       "estrogonofe-de-frango",
@@ -135,31 +81,19 @@
       "feijao",
       "farofa",
       "pure-batata",
-      "macarrao",
-      "legumes-salteados",
-      "arroz-integral"
+      "macarrao"
     ],
     "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho",
       "crua",
       "cozida"
     ],
     "adicionais": [
       "coca-cola-1l",
-      "coca-cola-lata",
-      "coca-cola-250ml",
-      "guarana-antarctica-lata",
       "guarana-antarctica-1l",
-      "guarana-antarctica-250ml",
-      "fanta-laranja-1l",
-      "fanta-laranja-lata",
-      "fanta-laranja-250ml",
-      "pepsi-250ml",
-      "pepsi-lata",
-      "pepsi-1l"
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
     ],
     "talher": [
       "sim",
@@ -168,10 +102,6 @@
   },
   "quinta": {
     "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico",
       "carne-na-brasa",
       "figado-acebolado",
       "frango-assado",
@@ -182,29 +112,19 @@
       "feijao",
       "farofa",
       "pure-batata",
-      "macarrao",
-      "legumes-salteados",
-      "arroz-integral"
+      "macarrao"
     ],
     "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho"
+      "crua",
+      "cozida"
     ],
     "adicionais": [
       "coca-cola-1l",
-      "fanta-laranja-1l",
       "guarana-antarctica-1l",
-      "pepsi-1l",
-      "coca-cola-lata",
-      "fanta-laranja-lata",
-      "guarana-antarctica-lata",
-      "pepsi-lata",
-      "coca-cola-250ml",
-      "fanta-laranja-250ml",
-      "guarana-antarctica-250ml",
-      "pepsi-250ml"
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
     ],
     "talher": [
       "sim",
@@ -213,10 +133,6 @@
   },
   "sexta": {
     "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico",
       "frango-assado",
       "panqueca-de-carne",
       "peixe-assado",
@@ -227,31 +143,19 @@
       "feijao",
       "farofa",
       "pure-batata",
-      "macarrao",
-      "legumes-salteados",
-      "arroz-integral"
+      "macarrao"
     ],
     "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho",
       "crua",
       "cozida"
     ],
     "adicionais": [
       "coca-cola-1l",
       "guarana-antarctica-1l",
-      "fanta-laranja-1l",
-      "pepsi-1l",
-      "coca-cola-lata",
-      "guarana-antarctica-lata",
-      "fanta-laranja-lata",
-      "pepsi-lata",
-      "coca-cola-250ml",
-      "guarana-antarctica-250ml",
-      "fanta-laranja-250ml",
-      "pepsi-250ml"
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
     ],
     "talher": [
       "sim",
@@ -260,10 +164,6 @@
   },
   "sabado": {
     "proteinas": [
-      "frango-grelhado",
-      "carne-moida",
-      "linguica",
-      "grao-de-bico",
       "bife-acebolado",
       "frango-assado",
       "galinha",
@@ -274,31 +174,19 @@
       "feijao",
       "farofa",
       "pure-batata",
-      "macarrao",
-      "legumes-salteados",
-      "arroz-integral"
+      "macarrao"
     ],
     "salada": [
-      "alface-tomate",
-      "couve",
-      "beterraba",
-      "repolho",
       "crua",
       "cozida"
     ],
     "adicionais": [
       "coca-cola-1l",
       "guarana-antarctica-1l",
-      "fanta-laranja-1l",
-      "pepsi-1l",
-      "coca-cola-lata",
-      "guarana-antarctica-lata",
-      "fanta-laranja-lata",
-      "pepsi-lata",
-      "coca-cola-250ml",
-      "guarana-antarctica-250ml",
-      "fanta-laranja-250ml",
-      "pepsi-250ml"
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
     ],
     "talher": [
       "sim",

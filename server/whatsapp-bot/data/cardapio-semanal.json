@@ -1,0 +1,21 @@
+{
+  "padrao": {
+    "preco": "R$20,00",
+    "subtitulo": "Duas opções de proteína",
+    "arroz": ["Arroz branco"],
+    "acompanhamentos": ["Feijão", "Farofa", "Macarrão"],
+    "saladas": ["Salada"]
+  },
+  "dias": {
+    "1": { "proteinas": ["Costela ao Molho", "Frango Assado", "Fígado Acebolado", "Calabresa"] },
+    "2": { "proteinas": ["Mão de Vaca", "Frango Assado", "Bisteca Suína", "Panqueca de Frango"] },
+    "3": { "proteinas": ["Assado de Panela", "Frango Assado", "Estrogonofe de Frango", "Lasanha"] },
+    "4": {
+      "arroz": ["Baião de Dois"],
+      "proteinas": ["Carne na Brasa", "Frango Assado", "Leitão Assado", "Fígado"],
+      "saladas": ["Salada Cozida"]
+    },
+    "5": { "proteinas": ["Picadinho de Carne", "Frango Assado", "Panqueca de Carne", "Peixe Assado"] },
+    "6": { "proteinas": ["Frango Assado", "Bife Acebolado", "Porco Assado", "Galinha"] }
+  }
+}

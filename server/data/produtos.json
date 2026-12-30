@@ -1,27 +1,72 @@
 [
   {
-    "id": "p5",
-    "nome": "Suco Natural",
-    "descricao": "Copo 500ml, sabores do dia.",
-    "preco": 6.00,
+    "id": "f6ea2992-8649-4906-84b5-b5e187cf31dc",
+    "nome": "Guaraná Antarctica",
+    "descricao": "1L",
+    "preco": 8,
     "categoria": "Bebidas",
     "imagem": "",
     "disponivel": true
   },
   {
-    "id": "p6",
-    "nome": "Refrigerante Lata",
-    "descricao": "350ml, gelado.",
-    "preco": 6.50,
+    "id": "16e9a34d-6712-42c1-b686-698c90324dd2",
+    "nome": "Coca-Cola",
+    "descricao": "1L",
+    "preco": 8,
     "categoria": "Bebidas",
     "imagem": "",
     "disponivel": true
   },
   {
-    "id": "p7",
+    "id": "65d2c869-ebe0-4b0e-ae5f-776c554f4f42",
+    "nome": "Coca-Cola Zero",
+    "descricao": "600 mL",
+    "preco": 6,
+    "categoria": "Bebidas",
+    "imagem": "",
+    "disponivel": true
+  },
+  {
+    "id": "3269070a-9f52-4cb2-9cd1-0e7b31697d90",
+    "nome": "Coca-Cola",
+    "descricao": "600 mL",
+    "preco": 6,
+    "categoria": "Bebidas",
+    "imagem": "",
+    "disponivel": true
+  },
+  {
+    "id": "494da05d-5f89-470d-87c0-d1cc25be1ae6",
+    "nome": "Coca-Cola Zero",
+    "descricao": "250 mL",
+    "preco": 4,
+    "categoria": "Bebidas",
+    "imagem": "",
+    "disponivel": true
+  },
+  {
+    "id": "0948f6a6-b71a-4181-99c1-4774644a296c",
+    "nome": "Coca-Cola",
+    "descricao": "250 mL",
+    "preco": 4,
+    "categoria": "Bebidas",
+    "imagem": "",
+    "disponivel": true
+  },
+  {
+    "id": "ec347ebf-b83a-486d-a08d-4246a04195ee",
     "nome": "Água Mineral",
-    "descricao": "500ml, com ou sem gás.",
-    "preco": 4.00,
+    "descricao": "",
+    "preco": 3,
+    "categoria": "Bebidas",
+    "imagem": "",
+    "disponivel": true
+  },
+  {
+    "id": "cddde09c-054a-40be-aff2-655ae1d4d7d6",
+    "nome": "Suco",
+    "descricao": "",
+    "preco": 5,
     "categoria": "Bebidas",
     "imagem": "",
     "disponivel": true

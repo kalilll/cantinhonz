@@ -1,1 +1,94 @@
-{}
+{
+  "2026-12-11": {
+    "proteinas": [
+      "assado-de-panela",
+      "calabresa",
+      "figado-acebolado",
+      "mao-de-vaca",
+      "lasanha"
+    ],
+    "acompanhamentos": [
+      "arroz-branco",
+      "feijao",
+      "farofa",
+      "pure-batata",
+      "macarrao"
+    ],
+    "salada": [
+      "crua",
+      "cozida"
+    ],
+    "adicionais": [
+      "coca-cola-1l",
+      "guarana-antarctica-1l",
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
+    ],
+    "talher": [
+      "sim",
+      "nao"
+    ]
+  },
+  "2026-12-12": {
+    "proteinas": [
+      "assado-de-panela",
+      "carne-na-brasa",
+      "panqueca-de-frango",
+      "bife-acebolado"
+    ],
+    "acompanhamentos": [
+      "arroz-branco",
+      "feijao",
+      "farofa",
+      "macarrao"
+    ],
+    "salada": [
+      "crua",
+      "cozida"
+    ],
+    "adicionais": [
+      "coca-cola-1l",
+      "guarana-antarctica-1l",
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
+    ],
+    "talher": [
+      "sim",
+      "nao"
+    ]
+  },
+  "2026-12-15": {
+    "proteinas": [
+      "frango-assado",
+      "bisteca-suina",
+      "assado-de-panela",
+      "costela-ao-molho"
+    ],
+    "acompanhamentos": [
+      "arroz-branco",
+      "feijao",
+      "farofa",
+      "macarrao"
+    ],
+    "salada": [
+      "crua",
+      "cozida"
+    ],
+    "adicionais": [
+      "coca-cola-1l",
+      "guarana-antarctica-1l",
+      "coca-cola-zero-600ml",
+      "coca-cola-600ml",
+      "coca-cola-zero-250ml",
+      "coca-cola-250ml"
+    ],
+    "talher": [
+      "sim",
+      "nao"
+    ]
+  }
+}
