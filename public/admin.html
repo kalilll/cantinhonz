@@ -57,6 +57,27 @@
         <h2 style="font-family:var(--fonte-titulo); margin:0;">Pedidos</h2>
         <button class="botao-icone" id="botao-atualizar-pedidos">↻ Atualizar</button>
       </div>
+      <div class="barra-filtros-pedidos">
+        <div class="filtros-periodo" id="filtros-periodo">
+          <button type="button" class="aba-dia ativa" data-periodo="hoje">Hoje</button>
+          <button type="button" class="aba-dia" data-periodo="7dias">Últimos 7 dias</button>
+          <button type="button" class="aba-dia" data-periodo="30dias">Últimos 30 dias</button>
+          <button type="button" class="aba-dia" data-periodo="todos">Todos</button>
+        </div>
+        <div class="filtros-extras-pedidos">
+          <input type="date" id="filtro-data-pedido" aria-label="Filtrar por data específica" title="Filtrar por data específica">
+          <select id="filtro-status" aria-label="Filtrar por status">
+            <option value="todos">Todos os status</option>
+            <option value="aguardando_pagamento">Aguardando pagamento</option>
+            <option value="pago">Pago</option>
+            <option value="em_preparo">Em preparo</option>
+            <option value="saiu_para_entrega">Saiu para entrega</option>
+            <option value="entregue">Entregue</option>
+            <option value="pagamento_recusado">Pagamento recusado</option>
+          </select>
+        </div>
+      </div>
+      <div id="resumo-pedidos" class="resumo-pedidos"></div>
       <div id="status-pedidos"></div>
       <div class="tabela-scroll">
       <table class="tabela-admin">

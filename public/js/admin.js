@@ -111,6 +111,7 @@ document.querySelectorAll(".abas-admin button").forEach((btn) => {
 
 // ---- Pedidos ----
 const OPCOES_STATUS = ["aguardando_pagamento", "pago", "em_preparo", "saiu_para_entrega", "entregue", "pagamento_recusado"];
+let filtroPeriodoPedidos = "hoje";
 
 function formatarPagamento(pedido) {
   if (pedido.formaPagamento !== "dinheiro") {
@@ -122,18 +123,43 @@ function formatarPagamento(pedido) {
   return "💵 Dinheiro<br><small>sem troco</small>";
 }
 
+function atualizarBotoesPeriodo() {
+  document.querySelectorAll("#filtros-periodo [data-periodo]").forEach((btn) => {
+    btn.classList.toggle("ativa", btn.dataset.periodo === filtroPeriodoPedidos);
+  });
+}
+
 async function carregarPedidos() {
   const corpo = document.getElementById("corpo-tabela-pedidos");
   const statusPedidosEl = document.getElementById("status-pedidos");
+  const resumoPedidosEl = document.getElementById("resumo-pedidos");
+  const dataEspecifica = document.getElementById("filtro-data-pedido")?.value || "";
+  const filtroStatus = document.getElementById("filtro-status")?.value || "todos";
   if (statusPedidosEl) statusPedidosEl.innerHTML = "";
 
+  const params = new URLSearchParams();
+  if (dataEspecifica) {
+    params.set("data", dataEspecifica);
+  } else {
+    params.set("periodo", filtroPeriodoPedidos);
+  }
+  if (filtroStatus && filtroStatus !== "todos") {
+    params.set("status", filtroStatus);
+  }
+
   try {
-    const resp = await chamarApi("/api/pedidos");
+    const resp = await chamarApi(`/api/pedidos?${params.toString()}`);
     if (!resp.ok) throw new Error();
     const pedidos = await resp.json();
 
+    if (resumoPedidosEl) {
+      const validos = pedidos.filter((p) => p.status !== "pagamento_recusado");
+      const soma = validos.reduce((acc, p) => acc + Number(p.total || 0), 0);
+      resumoPedidosEl.textContent = `${pedidos.length} pedido(s) encontrado(s) · Total (exceto recusados): ${formatarPreco(soma)}`;
+    }
+
     if (pedidos.length === 0) {
-      corpo.innerHTML = `<tr><td colspan="6">Nenhum pedido ainda.</td></tr>`;
+      corpo.innerHTML = `<tr><td colspan="6">Nenhum pedido encontrado nesse filtro.</td></tr>`;
       return;
     }
 
@@ -187,10 +213,32 @@ async function carregarPedidos() {
       });
     });
   } catch {
+    if (resumoPedidosEl) resumoPedidosEl.textContent = "";
     corpo.innerHTML = `<tr><td colspan="6">Erro ao carregar pedidos.</td></tr>`;
   }
 }
 
+document.querySelectorAll("#filtros-periodo [data-periodo]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    filtroPeriodoPedidos = btn.dataset.periodo;
+    const campoData = document.getElementById("filtro-data-pedido");
+    if (campoData) campoData.value = "";
+    atualizarBotoesPeriodo();
+    carregarPedidos();
+  });
+});
+
+document.getElementById("filtro-data-pedido")?.addEventListener("change", (e) => {
+  if (e.target.value) {
+    filtroPeriodoPedidos = "";
+  } else {
+    filtroPeriodoPedidos = "hoje";
+  }
+  atualizarBotoesPeriodo();
+  carregarPedidos();
+});
+
+document.getElementById("filtro-status")?.addEventListener("change", carregarPedidos);
 document.getElementById("botao-atualizar-pedidos").addEventListener("click", carregarPedidos);
 
 // ---- Cardápio (produtos) ----

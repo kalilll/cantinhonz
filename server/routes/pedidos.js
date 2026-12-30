@@ -6,7 +6,7 @@ const db = require("../db");
 const { exigirAdmin } = require("../middleware/auth");
 const { criarRateLimit, compararSeguro } = require("../middleware/seguranca");
 const { validarECalcularMonte, ErroValidacaoMonte } = require("../monteQuentinha");
-const { calcularDisponibilidadeEm } = require("../disponibilidadeHoje");
+const { calcularDisponibilidadeEm, formatarDataLocal } = require("../disponibilidadeHoje");
 const { notificarCozinha } = require("../notificacoes");
 const {
   calcularFretePorEndereco,
@@ -465,9 +465,31 @@ router.post("/webhook", limitarWebhookMp, async (req, res) => {
   }
 });
 
-// Admin: lista todos os pedidos (mais recentes primeiro)
+// Admin: lista pedidos (mais recentes primeiro), com filtros opcionais:
+//   ?periodo=hoje|7dias|30dias|todos
+//   ?data=AAAA-MM-DD (sobrescreve periodo)
+//   ?status=aguardando_pagamento|pago|em_preparo|saiu_para_entrega|entregue|pagamento_recusado
 router.get("/", exigirAdmin, (req, res) => {
-  const pedidos = db.getPedidos().slice().reverse();
+  const { periodo, data, status } = req.query;
+  let pedidos = db.getPedidos().slice().reverse();
+
+  if (typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data)) {
+    pedidos = pedidos.filter((p) => p.criadoEm && formatarDataLocal(new Date(p.criadoEm)) === data);
+  } else if (periodo === "hoje") {
+    const hoje = formatarDataLocal(new Date());
+    pedidos = pedidos.filter((p) => p.criadoEm && formatarDataLocal(new Date(p.criadoEm)) === hoje);
+  } else if (periodo === "7dias" || periodo === "30dias") {
+    const dias = periodo === "7dias" ? 7 : 30;
+    const limite = new Date();
+    limite.setDate(limite.getDate() - (dias - 1));
+    const dataInicio = formatarDataLocal(limite);
+    pedidos = pedidos.filter((p) => p.criadoEm && formatarDataLocal(new Date(p.criadoEm)) >= dataInicio);
+  }
+
+  if (typeof status === "string" && status && status !== "todos") {
+    pedidos = pedidos.filter((p) => p.status === status);
+  }
+
   res.json(pedidos);
 });
 

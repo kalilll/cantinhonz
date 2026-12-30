@@ -89,9 +89,45 @@
   margin-bottom: 20px;
 }
 
-select#filtro-status {
+select#filtro-status,
+input#filtro-data-pedido {
   width: auto;
   display: inline-block;
+  padding: 7px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--branco);
+  font-family: var(--fonte-corpo);
+  font-size: 13px;
+}
+
+.barra-filtros-pedidos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.filtros-periodo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filtros-extras-pedidos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.resumo-pedidos {
+  font-family: var(--fonte-ticket);
+  font-size: 12.5px;
+  color: #55503f;
+  margin-bottom: 12px;
 }
 
 .abas-dias {
